@@ -1,209 +1,153 @@
 # Full-Stack AI Chat API
 
-A full-stack AI chat application built with FastAPI and Streamlit. The application uses Groq for AI responses and WebSockets for real-time response streaming. It also supports conversation memory, document uploads, asynchronous embedding generation, CORS, and secure environment-variable management.
+A learning project that combines **FastAPI, Streamlit, Groq, WebSockets, and sentence embeddings** to demonstrate an AI chat workflow with streamed responses and asynchronous document embedding generation.
 
-## Overview
+> **Project status:** This repository demonstrates chat and embedding generation. It does **not** currently implement retrieval-augmented generation (RAG), persistent user accounts, or authentication.
 
-This project was developed as part of the W4 L2 FastAPI Advanced Features learning task.
+## Features
 
-The project combines multiple FastAPI concepts into a single application:
-
-- WebSocket communication for real-time AI response streaming
-- BackgroundTasks for asynchronous document processing
-- File upload handling
-- CORS configuration
-- Environment variable management using python-dotenv
-- Pydantic request validation
-- AI integration using the Groq API
-- Text embeddings using Sentence Transformers
-
-The frontend is built with Streamlit and communicates with the FastAPI backend.
+- FastAPI backend with a REST chat endpoint.
+- WebSocket endpoint for token-by-token response streaming.
+- Groq-hosted LLM inference.
+- Recent conversation context held in application memory.
+- Document upload and background embedding generation with Sentence Transformers.
+- Local JSON storage for generated text chunks and vectors.
+- Streamlit frontend.
 
 ## Architecture
 
 ```text
-                    Streamlit Frontend
-                           |
-              +------------+------------+
-              |                         |
-          WebSocket                 File Upload
-              |                         |
-              v                         v
-         FastAPI Backend           POST /upload
-              |                         |
-              v                    Save Document
-            Groq API                    |
-              |                    BackgroundTasks
-              |                         |
-              v                         v
-       Streaming Response       Text Processing
-              |                         |
-              v                    Text Chunks
-         Streamlit UI                  |
-                                   Embedding Model
-                                         |
-                                         v
-                              document_embeddings.json
-Features
-1. AI Chat
+Streamlit UI
+   | REST / WebSocket
+   v
+FastAPI
+   |----------------------> Groq chat completion API
+   |
+   +--> Upload endpoint
+          |
+          v
+       Background task
+          |
+          v
+     Read and chunk text
+          |
+          v
+ SentenceTransformer embeddings
+          |
+          v
+ document_embeddings.json
+```
 
-Users can communicate with the AI through the Streamlit interface.
+## Request flow
 
-The backend uses the Groq API to generate responses.
+### Chat over HTTP
 
-2. Real-Time Response Streaming
+1. The client sends a question to `POST /chat`.
+2. FastAPI validates the JSON body with the `Question` Pydantic model.
+3. The question is appended to the process-wide `conversation_history` list.
+4. The latest messages and system prompt are sent to Groq.
+5. The assistant response is appended to memory and returned as JSON.
 
-The application uses WebSockets to stream AI responses as they are generated.
+### Streaming chat
 
-3. Instead of waiting for the complete response, the frontend receives and displays the response progressively.
+The `/ws` WebSocket accepts a connection, receives text messages, sends the recent conversation to Groq with streaming enabled, and forwards generated text chunks to the connected client.
 
-4. Conversation Memory
+### Document processing
 
-The application maintains recent conversation history using an in-memory Python list.
+1. The client sends a file to `POST /upload`.
+2. FastAPI writes the uploaded file under `uploads/`.
+3. A `BackgroundTasks` job reads the file and splits its text into fixed-size character chunks.
+4. Each chunk is encoded with `all-MiniLM-L6-v2`.
+5. Text, embedding vectors, and source filenames are appended to `document_embeddings.json`.
 
-When a new message is sent, the recent conversation history is included as context for the Groq model.
+**Important:** The current code generates and stores embeddings, but does not search them or use retrieved chunks to answer questions. That retrieval step is required before this can be described as RAG.
 
-5. File Upload
+## Technology
 
-Users can upload documents through the Streamlit interface.
+| Component | Technology |
+|---|---|
+| API | FastAPI |
+| ASGI server | Uvicorn |
+| UI | Streamlit |
+| LLM inference | Groq |
+| Streaming | WebSockets |
+| Embeddings | Sentence Transformers, `all-MiniLM-L6-v2` |
+| Validation | Pydantic |
+| Background work | FastAPI BackgroundTasks |
+| Local storage | JSON files |
 
-This allows the chatbot to maintain context across multiple messages.
+## Run locally
 
-The current implementation uses application-level memory, so the conversation history is reset when the backend server restarts.
+Create and activate a virtual environment, then install the dependencies used by the project:
 
-6. Background Document Processing
+```bash
+python -m venv .venv
+# Windows
+.venv\Scripts\activate
+# macOS / Linux
+source .venv/bin/activate
 
-After a document is uploaded, FastAPI uses BackgroundTasks to process the document asynchronously.
+pip install fastapi uvicorn streamlit groq python-dotenv sentence-transformers python-multipart numpy
+```
 
-The processing pipeline is:
+Create a local `.env` file:
 
-Uploaded File
-     |
-     v
-BackgroundTasks
-     |
-     v
-Read Text
-     |
-     v
-Split into Chunks
-     |
-     v
-Generate Embeddings
-     |
-     v
-Store Embeddings
+```env
+GROQ_API_KEY=replace_with_your_key
+```
 
-. Text Embeddings
+Never commit real API keys. Start the backend and frontend in separate terminals:
 
-The project uses the all-MiniLM-L6-v2 model from Sentence Transformers.
-
-Each text chunk is converted into a numerical vector representation called an embedding.
-
-The generated embeddings are stored together with their corresponding text and source filename in:
-
-document_embeddings.json
-
-The current project demonstrates embedding generation and storage. The embeddings are not yet connected to document retrieval or RAG-based question answering.
-
-8. CORS
-
-FastAPI's CORS middleware allows the Streamlit frontend to communicate with the backend.
-
-9. Secure API Key Management
-
-The Groq API key is stored in a .env file rather than directly inside the source code.
-
-The .env file should never be committed to GitHub.
-
-Technologies Used
-Technology	    Purpose
-Python	        Application development
-FastAPI	        Backend API
-Uvicorn	        ASGI server
-Streamlit	      Frontend interface
-WebSockets	    Real-time communication
-Groq	          LLM inference
-Pydantic	      Request validation
-python-dotenv	  Environment variable management
-all-MiniLM-L6-v2	Embedding model
-JSON	          Local embedding storage
-CORS	          Frontend-backend communication
-Git	            Version control
-
-Project Structure
-mini_chat/
-│
-├── main.py
-├── app.py
-├── .env
-├── .gitignore
-├── uploads/
-│
-└── document_embeddings.json
-
-main.py
-
-Contains the FastAPI backend, including:
-
-API configuration
-Groq integration
-Chat endpoint
-WebSocket endpoint
-File upload endpoint
-Conversation memory
-Background embedding processing
-CORS configuration
-app.py
-
-Contains the Streamlit frontend, including:
-
-Chat interface
-WebSocket communication
-Streaming response display
-File upload interface
-.env
-
-Stores sensitive configuration such as the Groq API key.
-
-This file should not be committed to version control.
-
-uploads/
-
-Stores uploaded documents locally.
-
-document_embeddings.json
-
-Stores generated text chunks, embeddings, and source filenames.
-
-Setup
-1. Clone the repository
-git clone <repository-url>
-cd mini_chat
-
-2. Create a virtual environment
-Windows:
-python -m venv mye
-mye\Scripts\activate
-
-3. Install dependencies
-pip install fastapi uvicorn streamlit groq python-dotenv sentence-transformers python-multipart
-
-4. Create the .env file
-Create a file named:
-.env
-Add:
-GROQ_API_KEY=your_groq_api_key
-
-5. Start the FastAPI backend
+```bash
 uvicorn main:app --reload
+```
 
-The backend will run at:
-http://127.0.0.1:8000
-
-6. Start the Streamlit frontend
-Open another terminal and run:
+```bash
 streamlit run app.py
+```
 
-The Streamlit application will normally run at:
-http://localhost:8501
+- API: http://127.0.0.1:8000
+- Swagger UI: http://127.0.0.1:8000/docs
+- Streamlit: http://localhost:8501
+
+## API surface
+
+| Interface | Purpose |
+|---|---|
+| `GET /` | Health-style welcome response |
+| `POST /chat` | Non-streaming chat completion |
+| `POST /upload` | Save a file and enqueue embedding generation |
+| `WS /ws` | Stream chat completion tokens |
+
+Example `POST /chat` body:
+
+```json
+{
+  "question": "Explain vector embeddings in simple terms."
+}
+```
+
+## Security and engineering limitations
+
+The current implementation is for local learning and should not be exposed as a public production service yet.
+
+- **No authentication or authorization:** chat, upload, and WebSocket interfaces are not protected by user identity or access tokens.
+- **Shared conversation state:** `conversation_history` is a module-level list, so different clients share one history. It is not per-user or per-session memory.
+- **Upload hardening needed:** validate file type and size, generate server-side filenames, prevent path traversal, and store uploads outside a public/static directory.
+- **No retrieval pipeline:** stored embeddings are not queried; add similarity search and context assembly before claiming RAG.
+- **Local file persistence:** JSON storage is not designed for concurrent writes or multi-worker deployment.
+- **CORS:** the current allowlist is limited to local Streamlit origins; update it deliberately for a deployed frontend.
+- **Secrets:** keep `GROQ_API_KEY` in environment configuration and rotate it immediately if it has ever been committed.
+
+## Next engineering milestones
+
+1. Add per-user conversation/session isolation.
+2. Add authentication and authorization if the app becomes multi-user.
+3. Harden upload validation and storage.
+4. Add vector similarity retrieval and source-grounded answer generation (RAG).
+5. Add tests for chat, WebSocket, upload validation, and embedding persistence.
+6. Replace shared JSON state with a database/vector store for concurrent use.
+
+## Author
+
+Vishalakshi Amale
